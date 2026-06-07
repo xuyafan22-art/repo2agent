@@ -7,13 +7,32 @@ export function renderJson(context: RepoContext): string {
 export function renderMarkdown(context: RepoContext): string {
   const lines: string[] = [];
 
-  lines.push(`# Agent Context: ${context.name}`);
+  lines.push(`# Agent Handoff: ${context.name}`);
   lines.push("");
   lines.push(`Generated: ${context.generatedAt}`);
   lines.push(`Root: ${context.root}`);
+  lines.push(`Target: ${context.target}`);
+  lines.push(`Focus budget: ~${context.budget} tokens`);
+  if (context.task) {
+    lines.push(`Task: ${context.task}`);
+  }
   lines.push("");
 
   section(lines, "Stack", context.stack.length ? context.stack : ["Unknown"]);
+
+  lines.push("## Recommended Start");
+  targetAdvice(context.target).forEach((item) => lines.push(`- ${item}`));
+  lines.push("");
+
+  section(lines, "Recommended Commands", context.recommendedCommands);
+
+  lines.push("## Focus Files");
+  if (context.focusFiles.length === 0) {
+    lines.push("- None detected");
+  } else {
+    context.focusFiles.forEach((file) => lines.push(`- \`${file.path}\` (${formatBytes(file.size)}): ${file.reason}`));
+  }
+  lines.push("");
 
   lines.push("## Scripts");
   const scriptEntries = Object.entries(context.scripts);
@@ -39,12 +58,49 @@ export function renderMarkdown(context: RepoContext): string {
   context.files.forEach((file) => lines.push(`- \`${file.path}\` (${formatBytes(file.size)})`));
   lines.push("");
 
-  lines.push("## Suggested Agent Prompt");
+  lines.push("## Handoff Prompt");
   lines.push("");
-  lines.push("Use the repository context above before editing. Prefer the existing stack, scripts, and file layout. Start by reading the important files and run the listed test/build scripts after changes.");
+  lines.push(buildPrompt(context));
   lines.push("");
 
   return `${lines.join("\n")}\n`;
+}
+
+function targetAdvice(target: RepoContext["target"]): string[] {
+  if (target === "codex") {
+    return [
+      "Inspect focus files before editing.",
+      "Use shell commands to verify scripts and tests.",
+      "Keep changes scoped and report exact files changed."
+    ];
+  }
+
+  if (target === "claude") {
+    return [
+      "Read focus files first, then ask only for missing product requirements.",
+      "Prefer concise implementation notes over broad architecture rewrites.",
+      "Use the recommended commands as verification gates."
+    ];
+  }
+
+  if (target === "cursor") {
+    return [
+      "Pin focus files in context before generating edits.",
+      "Use repository scripts for build and test feedback.",
+      "Prefer existing project patterns over new abstractions."
+    ];
+  }
+
+  return [
+    "Read focus files before editing.",
+    "Prefer the detected stack and existing scripts.",
+    "Run recommended verification commands after changes."
+  ];
+}
+
+function buildPrompt(context: RepoContext): string {
+  const task = context.task ? `The current task is: ${context.task}. ` : "";
+  return `${task}Use this handoff as the starting context. Read the focus files first, preserve existing project conventions, and verify with the recommended commands before reporting completion.`;
 }
 
 function section(lines: string[], title: string, items: string[]): void {

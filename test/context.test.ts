@@ -21,14 +21,25 @@ describe("repo2agent", () => {
     await writeFile(join(root, "tsconfig.json"), "{}", "utf8");
     await writeFile(join(root, "src", "index.ts"), "// TODO: ship it\nexport const ok = true;\n", "utf8");
 
-    const context = await createContextPack(root);
+    const context = await createContextPack(root, {
+      target: "codex",
+      task: "ship TypeScript entry point",
+      budget: 4000
+    });
     const markdown = renderMarkdown(context);
 
+    expect(context.target).toBe("codex");
+    expect(context.task).toBe("ship TypeScript entry point");
     expect(context.stack).toContain("Node.js");
     expect(context.stack).toContain("TypeScript");
     expect(context.stack).toContain("React");
     expect(context.scripts.test).toBe("vitest run");
+    expect(context.recommendedCommands).toContain("npm install");
+    expect(context.recommendedCommands).toContain("npm run test");
+    expect(context.focusFiles.map((file) => file.path)).toContain("src/index.ts");
     expect(context.todos[0]).toMatchObject({ file: "src/index.ts", line: 1 });
-    expect(markdown).toContain("Suggested Agent Prompt");
+    expect(markdown).toContain("Agent Handoff");
+    expect(markdown).toContain("Target: codex");
+    expect(markdown).toContain("Handoff Prompt");
   });
 });

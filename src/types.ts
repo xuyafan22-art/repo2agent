@@ -3,6 +3,9 @@ export type CliOptions = {
   json: boolean;
   out?: string;
   maxFiles: number;
+  target: AgentTarget;
+  task?: string;
+  budget: number;
 };
 
 export type FileEntry = {
@@ -10,20 +13,32 @@ export type FileEntry = {
   size: number;
 };
 
+export type AgentTarget = "generic" | "codex" | "claude" | "cursor";
+
 export type TodoEntry = {
   file: string;
   line: number;
   text: string;
 };
 
+export type FocusFile = FileEntry & {
+  reason: string;
+  score: number;
+};
+
 export type RepoContext = {
   name: string;
   root: string;
   generatedAt: string;
+  target: AgentTarget;
+  task?: string;
+  budget: number;
   stack: string[];
   scripts: Record<string, string>;
+  recommendedCommands: string[];
   dependencies: string[];
   importantFiles: string[];
+  focusFiles: FocusFile[];
   todos: TodoEntry[];
   files: FileEntry[];
 };

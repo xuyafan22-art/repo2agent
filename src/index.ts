@@ -1,7 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
 import { basename, join, relative } from "node:path";
 import { walkFiles } from "./walk.js";
-import type { FileEntry, RepoContext, TodoEntry } from "./types.js";
+import type { AgentTarget, FileEntry, FocusFile, RepoContext, TodoEntry } from "./types.js";
 
 const IMPORTANT_FILE_NAMES = new Set([
   "package.json",
@@ -45,6 +45,9 @@ const TEXT_EXTENSIONS = new Set([
 
 type CreateOptions = {
   maxFiles?: number;
+  target?: AgentTarget;
+  task?: string;
+  budget?: number;
 };
 
 export async function createContextPack(root: string, options: CreateOptions = {}): Promise<RepoContext> {
@@ -54,6 +57,7 @@ export async function createContextPack(root: string, options: CreateOptions = {
   }
 
   const maxFiles = options.maxFiles ?? 120;
+  const budget = options.budget ?? 16_000;
   const files = (await walkFiles(root, maxFiles)).sort((a, b) => a.path.localeCompare(b.path));
   const importantFiles = files
     .filter((file) => IMPORTANT_FILE_NAMES.has(basename(file.path)))
@@ -62,15 +66,22 @@ export async function createContextPack(root: string, options: CreateOptions = {
   const packageInfo = await readPackageJson(root);
   const stack = detectStack(files, packageInfo);
   const todos = await findTodos(root, files);
+  const recommendedCommands = recommendCommands(packageInfo?.scripts ?? {});
+  const focusFiles = pickFocusFiles(files, budget, options.task);
 
   return {
     name: basename(root),
     root,
     generatedAt: new Date().toISOString(),
+    target: options.target ?? "generic",
+    task: options.task,
+    budget,
     stack,
     scripts: packageInfo?.scripts ?? {},
+    recommendedCommands,
     dependencies: packageInfo?.dependencies ?? [],
     importantFiles,
+    focusFiles,
     todos,
     files
   };
@@ -110,6 +121,95 @@ function detectStack(files: FileEntry[], packageInfo?: { dependencies: string[] 
   if (paths.has("Dockerfile") || paths.has("docker-compose.yml")) stack.add("Docker");
 
   return [...stack].sort();
+}
+
+function recommendCommands(scripts: Record<string, string>): string[] {
+  const orderedNames = ["build", "test", "lint", "typecheck", "check", "dev", "start"];
+  const commands: string[] = [];
+
+  if (Object.keys(scripts).length > 0) {
+    commands.push("npm install");
+  }
+
+  for (const name of orderedNames) {
+    if (scripts[name]) {
+      commands.push(`npm run ${name}`);
+    }
+  }
+
+  return [...new Set(commands)];
+}
+
+function pickFocusFiles(files: FileEntry[], budget: number, task?: string): FocusFile[] {
+  const taskTerms = (task ?? "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((term) => term.length >= 3);
+  const scored = files
+    .map((file) => scoreFile(file, taskTerms))
+    .filter((file) => file.score > 0)
+    .sort((a, b) => b.score - a.score || a.size - b.size);
+  const picked: FocusFile[] = [];
+  let used = 0;
+
+  for (const file of scored) {
+    const estimatedTokens = Math.max(1, Math.ceil(file.size / 4));
+    if (picked.length > 0 && used + estimatedTokens > budget) {
+      continue;
+    }
+
+    picked.push(file);
+    used += estimatedTokens;
+
+    if (picked.length >= 20) break;
+  }
+
+  return picked.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+function scoreFile(file: FileEntry, taskTerms: string[]): FocusFile {
+  const path = file.path;
+  const lower = path.toLowerCase();
+  let score = 0;
+  const reasons: string[] = [];
+
+  if (IMPORTANT_FILE_NAMES.has(basename(path))) {
+    score += 80;
+    reasons.push("project config");
+  }
+
+  if (/^(src|app|lib|server|api)\//.test(lower)) {
+    score += 45;
+    reasons.push("source entry area");
+  }
+
+  if (/(^|\/)(index|main|app|server|cli)\.(ts|tsx|js|jsx|py|go|rs)$/.test(lower)) {
+    score += 70;
+    reasons.push("likely entry point");
+  }
+
+  if (/(^|\/)(test|tests|__tests__|spec)\//.test(lower) || /\.(test|spec)\.(ts|tsx|js|jsx|py)$/.test(lower)) {
+    score += 35;
+    reasons.push("test coverage");
+  }
+
+  for (const term of taskTerms) {
+    if (lower.includes(term)) {
+      score += 30;
+      reasons.push(`matches task term "${term}"`);
+    }
+  }
+
+  if (file.size > 300_000) {
+    score -= 80;
+    reasons.push("large file");
+  }
+
+  return {
+    ...file,
+    score,
+    reason: reasons.length > 0 ? [...new Set(reasons)].join(", ") : "low priority"
+  };
 }
 
 async function findTodos(root: string, files: FileEntry[]): Promise<TodoEntry[]> {
