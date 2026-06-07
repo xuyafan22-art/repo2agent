@@ -1,7 +1,7 @@
 {
   "name": "repo-agent-pack",
-  "version": "0.1.0",
-  "description": "Turn any repository into a compact context pack for AI coding agents.",
+  "version": "0.2.0",
+  "description": "Turn any repository into a focused handoff pack and config files for AI coding agents.",
   "type": "module",
   "bin": {
     "repo2agent": "dist/cli.js"
@@ -24,7 +24,10 @@
     "cli",
     "developer-tools",
     "repository",
-    "context"
+    "context",
+    "codex",
+    "claude",
+    "cursor"
   ],
   "author": "",
   "license": "MIT",

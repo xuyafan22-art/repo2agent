@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { emitAgentFiles } from "./emit.js";
 import { createContextPack } from "./index.js";
 import { renderJson, renderMarkdown } from "./render.js";
-import type { AgentTarget, CliOptions } from "./types.js";
+import type { AgentTarget, CliOptions, EmitTarget } from "./types.js";
 
 const TARGETS = new Set<AgentTarget>(["generic", "codex", "claude", "cursor"]);
+const EMIT_TARGETS = new Set<EmitTarget>(["codex", "claude", "cursor", "all"]);
 
 function parseArgs(argv: string[]): CliOptions {
   const options: CliOptions = {
@@ -13,7 +15,8 @@ function parseArgs(argv: string[]): CliOptions {
     json: false,
     maxFiles: 300,
     target: "generic",
-    budget: 16_000
+    budget: 16_000,
+    force: false
   };
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -58,6 +61,21 @@ function parseArgs(argv: string[]): CliOptions {
       continue;
     }
 
+    if (arg === "--emit") {
+      const emit = argv[index + 1] as EmitTarget | undefined;
+      if (!emit || !EMIT_TARGETS.has(emit)) {
+        throw new Error("--emit must be one of: codex, claude, cursor, all");
+      }
+      options.emit = emit;
+      index += 1;
+      continue;
+    }
+
+    if (arg === "--force") {
+      options.force = true;
+      continue;
+    }
+
     if (arg === "-h" || arg === "--help") {
       printHelp();
       process.exit(0);
@@ -85,6 +103,7 @@ function printHelp(): void {
 Usage:
   repo2agent [path] [--out agent-context.md] [--json]
   repo2agent --target codex --task "fix auth bug" --budget 20000
+  repo2agent --emit all --force
 
 Options:
   --out <file>       Write output to a file
@@ -92,6 +111,8 @@ Options:
   --target <name>    generic, codex, claude, or cursor
   --task <text>      Add task-specific handoff context
   --budget <n>       Approximate token budget for focus files
+  --emit <name>      Create AGENTS.md, CLAUDE.md, Cursor rules, or all
+  --force            Overwrite files created by --emit
   --max-files <n>    Limit scanned files
   -h, --help         Show help`);
 }
@@ -104,6 +125,15 @@ async function main(): Promise<void> {
     task: options.task,
     budget: options.budget
   });
+
+  if (options.emit) {
+    const results = await emitAgentFiles(context, options.emit, options.force);
+    results.forEach((result) => {
+      const suffix = result.reason ? ` (${result.reason})` : "";
+      console.error(`${result.status}: ${result.path}${suffix}`);
+    });
+  }
+
   const output = options.json ? renderJson(context) : renderMarkdown(context);
 
   if (options.out) {

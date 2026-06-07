@@ -6,6 +6,8 @@ export type CliOptions = {
   target: AgentTarget;
   task?: string;
   budget: number;
+  emit?: EmitTarget;
+  force: boolean;
 };
 
 export type FileEntry = {
@@ -14,6 +16,8 @@ export type FileEntry = {
 };
 
 export type AgentTarget = "generic" | "codex" | "claude" | "cursor";
+
+export type EmitTarget = "codex" | "claude" | "cursor" | "all";
 
 export type TodoEntry = {
   file: string;
@@ -41,4 +45,11 @@ export type RepoContext = {
   focusFiles: FocusFile[];
   todos: TodoEntry[];
   files: FileEntry[];
+};
+
+export type EmitResult = {
+  target: Exclude<EmitTarget, "all">;
+  path: string;
+  status: "created" | "skipped";
+  reason?: string;
 };
